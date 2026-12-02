@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 
 use crate::{
+    app::{self, AppArgs, AppCommand},
     doctor,
     executor::Executor,
     github::RepoRef,
@@ -51,6 +52,8 @@ enum Command {
     Pack(PackArgs),
     /// Experimental local Copilot app/session state tools.
     Labs(LabsArgs),
+    /// Back up, curate, restore, and reset Copilot app Projects (see `app --help`).
+    App(AppArgs),
 }
 
 #[derive(Debug, Args)]
@@ -317,7 +320,10 @@ struct RehydrateSessionCliArgs {
 }
 
 pub async fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => exit_on_parse_error(error),
+    };
 
     match cli.command {
         Command::Doctor { repo } => {
@@ -437,39 +443,69 @@ pub async fn run() -> Result<()> {
             }
         },
         Command::Labs(args) => match args.command {
-            LabsCommand::Session(args) => match args.command {
-                LabsSessionCommand::Inspect(args) => {
-                    labs::inspect_session(InspectSessionArgs {
-                        copilot_home: args.copilot_home,
-                        session_id: args.session_id,
-                    })?;
-                }
-                LabsSessionCommand::Capture(args) => {
-                    labs::capture_session(CaptureSessionArgs {
-                        copilot_home: args.copilot_home,
-                        session_id: args.session_id,
-                        out: args.out,
-                        include_transcripts: args.include_transcripts,
-                    })?;
-                }
-                LabsSessionCommand::Rehydrate(args) => {
-                    if !args.dry_run && !args.yes {
-                        bail!("labs session rehydrate requires either --dry-run or --yes");
-                    }
-                    labs::rehydrate_session(RehydrateSessionArgs {
-                        copilot_home: args.copilot_home,
-                        repo: args.repo,
-                        snapshot: args.snapshot,
-                        workspace: args.workspace,
-                        branch: args.branch,
-                        dry_run: args.dry_run,
-                        allow_live_copilot_home: args.allow_live_copilot_home,
-                    })?;
-                }
-            },
+            LabsCommand::Session(args) => run_labs_session(args)?,
+        },
+        Command::App(args) => match args.command {
+            AppCommand::Session(args) => run_labs_session(args)?,
+            command => std::process::exit(app::run(command, args.json)),
         },
     }
 
+    Ok(())
+}
+
+/// `app --json` callers get a usage `result` event; everything else keeps clap's behavior.
+fn exit_on_parse_error(error: clap::Error) -> ! {
+    use clap::error::ErrorKind;
+
+    let args = std::env::args().collect::<Vec<_>>();
+    let app_json =
+        args.get(1).is_some_and(|arg| arg == "app") && args.iter().any(|arg| arg == "--json");
+    let informational = matches!(
+        error.kind(),
+        ErrorKind::DisplayHelp
+            | ErrorKind::DisplayVersion
+            | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+    );
+    if !app_json || informational {
+        error.exit();
+    }
+    let message = error.render().to_string();
+    let message = message.trim().trim_start_matches("error: ");
+    std::process::exit(app::Output::new(true).fail("USAGE", message, app::EXIT_USAGE));
+}
+
+fn run_labs_session(args: LabsSessionArgs) -> Result<()> {
+    match args.command {
+        LabsSessionCommand::Inspect(args) => {
+            labs::inspect_session(InspectSessionArgs {
+                copilot_home: args.copilot_home,
+                session_id: args.session_id,
+            })?;
+        }
+        LabsSessionCommand::Capture(args) => {
+            labs::capture_session(CaptureSessionArgs {
+                copilot_home: args.copilot_home,
+                session_id: args.session_id,
+                out: args.out,
+                include_transcripts: args.include_transcripts,
+            })?;
+        }
+        LabsSessionCommand::Rehydrate(args) => {
+            if !args.dry_run && !args.yes {
+                bail!("labs session rehydrate requires either --dry-run or --yes");
+            }
+            labs::rehydrate_session(RehydrateSessionArgs {
+                copilot_home: args.copilot_home,
+                repo: args.repo,
+                snapshot: args.snapshot,
+                workspace: args.workspace,
+                branch: args.branch,
+                dry_run: args.dry_run,
+                allow_live_copilot_home: args.allow_live_copilot_home,
+            })?;
+        }
+    }
     Ok(())
 }
 
