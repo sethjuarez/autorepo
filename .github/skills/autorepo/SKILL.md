@@ -6,8 +6,9 @@ Use this skill when preparing a GitHub repository for a demo, workshop, or agent
 
 - Use explicit packs only; do not infer or auto-select scenarios.
 - Keep deterministic GitHub repository hydration in `prepare`.
-- Keep Copilot app/session warmup in `warm` or `labs`.
+- Keep Copilot app/session warmup in `warm`, `app`, or `labs`.
 - Treat `labs session` as experimental local Copilot app state work, not normal repository state.
+- Use `autorepo app` for whole Copilot app Projects (backup, curate, restore, reset a demo home). Its logic lives in `crates/autorepo-copilot-app` and must not depend on pack or GitHub-write code.
 
 ## Commands
 
@@ -114,6 +115,23 @@ autorepo labs session capture <SESSION_ID> --out .\snapshots\facilitator --inclu
 autorepo labs session rehydrate OWNER/REPO --snapshot .\snapshots\facilitator --copilot-home .\.tmp\copilot-home --workspace <CHECKOUT> --yes
 ```
 
+`autorepo app session ...` is an alias for `labs session ...`.
+
+Copilot app Project snapshot flow (whole Project: children, history, Library, canvases, automations, chips, worktrees):
+
+```powershell
+autorepo app backup <PROJECT_OR_SESSION_ID> --out .\snapshots\waypoint
+autorepo app inspect .\snapshots\waypoint
+autorepo app transform .\snapshots\waypoint --rules .\docs\examples\app-snapshots\ai-tour-act3.rules.yml --out .\snapshots\waypoint-act3
+autorepo app restore .\snapshots\waypoint-act3 --copilot-home <ISOLATED_HOME> --yes
+autorepo app reset --snapshot .\snapshots\waypoint-act3 --home <ISOLATED_HOME> --app <GITHUB_EXE> --dry-run --json
+autorepo app reset --snapshot .\snapshots\waypoint-act3 --home <ISOLATED_HOME> --app <GITHUB_EXE> --force-close --close-timeout 5 --yes --json
+```
+
+- Transform once when building the snapshot; `reset` is a straight restore.
+- `--json` emits NDJSON progress/log events and exactly one final `result`. Exit codes: 0 ok, 2 usage, 3 precondition, 4 runtime, 130 cancelled.
+- `app` commands never prompt; writes need `--yes`. See `docs/copilot-app-snapshots.md` for the contract and the AI Tour runbook.
+
 ## Pack sources
 
 Supported pack sources are:
@@ -146,6 +164,9 @@ Use repeated `--include` globs to keep the starter intentional. Use repeated `--
 - Keep cloud-agent/session warmup explicit because it is asynchronous and nondeterministic.
 - For `labs session capture`, fixtures contain transcript text. Review them before sharing and do not commit secrets, private repo content, personal paths, or unrelated conversation history.
 - For `labs session rehydrate`, use a seeded isolated `--copilot-home` when possible. Writing live `~/.copilot` requires `--allow-live-copilot-home` and the Copilot app should be closed.
+- `app` snapshots contain full chat transcripts and Library files. Never commit them; keep them outside packs and repositories.
+- `app restore`/`app reset` target isolated homes. `app reset` closes only the app instance whose command line has `--config-dir <HOME>`, and refuses (`AMBIGUOUS_INSTANCE`) rather than guess. Never close the default-home app; that kills every running agent session.
+- Tests must never launch a process: use `dry_run`, or the injectable `ResetOptions::launcher` stub.
 
 ## Quality gates
 

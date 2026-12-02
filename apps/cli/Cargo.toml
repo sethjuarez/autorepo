@@ -11,6 +11,7 @@ categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 anyhow = { workspace = true }
+autorepo-copilot-app = { path = "../../crates/autorepo-copilot-app", version = "0.10.0" }
 base64 = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
@@ -31,3 +32,6 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 insta = "1.43.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }

@@ -20,6 +20,7 @@ The write executor applies supported safe writes serially. Dry runs and validati
 - `autorepo warm OWNER/REPO --pack <PACK_SOURCE> --start-agent-tasks` includes optional cloud-agent task guidance.
 - `autorepo pack-from <SOURCE> --out <PACK_DIR> --id <ID> --name <NAME>` scaffolds a strict starter pack from a local checkout or GitHub repository.
 - `autorepo labs session ...` experimentally inspects, captures, and rehydrates local Copilot app session snapshots.
+- `autorepo app backup|inspect|transform|restore|materialize|reset` backs up a whole Copilot app Project, curates it with declarative rules, and restores it into an isolated app home. See [Copilot app Project snapshots](#copilot-app-project-snapshots).
 
 The included `generic-starter` pack is useful for smoke testing the CLI and for shaping mostly empty demo repositories.
 
@@ -50,6 +51,7 @@ apps\
   cli\                 # published autorepo CLI and shared library crate
   desktop\             # Tauri + React desktop shell
 crates\
+  autorepo-copilot-app\# Copilot app Project backup/transform/restore (no pack or GitHub-write deps)
   autorepo-executor\   # safe execution boundary
   autorepo-github\     # GitHub integration boundary
   autorepo-observation\# local observation contracts
@@ -238,6 +240,7 @@ Warmup items are intentionally separate from deterministic writes. Supported war
 | `app_link` | `id`, `title`, `kind`, `target` | none | `target` is `home`, `my_work`, or `repo`. |
 | `app_session` | `id`, `title`, `kind`, `prompt` or `prompt_template` | `mode` | `mode` is `plan`, `interactive`, or `autopilot`; default is `plan`. |
 | `automation_draft` | `id`, `title`, `kind`, `trigger`, `prompt` or `prompt_template` | `time`, `day` | Opens a draft that still requires app confirmation. `trigger` is `manual`, `hourly`, `daily`, or `weekly`; daily/weekly require `time` as `HH:MM`, and weekly also requires `day`. |
+| `app_snapshot` | `id`, `title`, `kind`, `snapshot` | `rules` | Prints the `autorepo app transform` and `autorepo app reset`/`restore` commands for a Copilot app Project snapshot. `snapshot` is a local directory (never commit snapshots to a pack); `rules` is a pack-relative transform rules file. Guidance only: `warm` never closes the app or writes app state. |
 
 ## Safety model
 
@@ -303,6 +306,62 @@ autorepo labs session rehydrate sethjuarez/autorepo-test-demo `
 Rehydrate writes a new session id, synthesized session folder, and app/history index rows for the target repository. The target Copilot home must already contain `data.db` and `session-store.db`, and the target repository must already be present as a configured project in that home. By default rehydrate refuses to write the live default `~/.copilot` home; pass `--copilot-home` for a seeded isolated home, or `--allow-live-copilot-home` when you intentionally want to patch the live app state.
 
 Close the Copilot app before writing to a live Copilot home. Running app instances may keep SQLite state cached or locked.
+
+## Copilot app Project snapshots
+
+`autorepo app` copies a whole persistent Copilot app Project from one app home to another: the root Project session, its child sessions and chats, chat history and checkpoints, Library files, open canvases, automations, PR and needs-input chips, and worktree branch info. Use it to prep demo machines in one command. The logic lives in `crates\autorepo-copilot-app`, which has no dependency on packs or GitHub-write code.
+
+```powershell
+# 1. Back up a Project (read-only against the source home; defaults to ~\.copilot).
+autorepo app backup <PROJECT_OR_SESSION_ID> --out .\snapshots\waypoint
+
+# 2. Look at it.
+autorepo app inspect .\snapshots\waypoint
+
+# 3. Curate it once with declarative rules (writes a new snapshot; the input is untouched).
+autorepo app transform .\snapshots\waypoint `
+  --rules .\docs\examples\app-snapshots\ai-tour-act3.rules.yml `
+  --out .\snapshots\waypoint-act3
+
+# 4a. Restore into an isolated home (the app for that home must be closed).
+autorepo app restore .\snapshots\waypoint-act3 --copilot-home C:\Demos\home --yes
+
+# 4b. Or reset a demo home end to end: close its app, restore from a pristine base, relaunch, wait until ready.
+autorepo app reset --snapshot .\snapshots\waypoint-act3 --home C:\Demos\home --force-close `
+  --app "$env:LOCALAPPDATA\Programs\GitHub Copilot\github.exe" --yes
+```
+
+Restore always creates an independent copy:
+
+- It remaps every UUID and the source home path, and adds a suffix to worktree paths that already exist.
+- It pauses automations and strips cloud `mc_*` ids.
+- It refuses the live `~\.copilot` unless you pass `--allow-live-copilot-home`. It also refuses while that home's app is running.
+- It refuses when the snapshot's `data.db` `user_version` differs from the target's. Match the app versions, then retry.
+- `--materialize-worktrees` (or `autorepo app materialize`) recreates worktrees as real git checkouts on their branches.
+
+Transform rules are YAML or JSON with `schema: 1`:
+
+| Op | Fields | What it does |
+| --- | --- | --- |
+| `rename_project` | `title` | Renames the root Project. |
+| `rename_session` | `session`, `title` | Renames one session. |
+| `drop_sessions` | `sessions` | Removes sessions with their rows and files. The root can't be dropped. |
+| `replace_first_user_message` | `text`, `session` (default `root`) | Rewrites the first prompt and its copies in metadata. |
+| `drop_turns` | `session`, `from`, `to` | Removes user turns `from..=to` (1-based). |
+| `trim_tool_results` | `max_chars`, `session` | Shortens long tool output. |
+| `replace_text` | `find`, `replace`, `regex` | Replaces text in rows, titles, and text files. |
+| `redact_secrets` | none | Replaces token-shaped strings with `[REDACTED]`. |
+
+A `session` is `root`, a session id, or `{ title: "..." }`.
+
+Every `app` command has a stable automation contract:
+
+- `--json` writes NDJSON to stdout: `{"type":"progress","phase","pct","message"}` and `{"type":"log","level","message"}` events, then exactly one `{"type":"result","ok":true,"data":{...}}` or `{"type":"result","ok":false,"error":{"code","message"}}`. Human text goes to stderr.
+- Exit codes are `0` ok, `2` usage, `3` precondition failed, `4` runtime failure, and `130` cancelled. Precondition codes include `APP_RUNNING`, `SCHEMA_MISMATCH`, `LIVE_HOME_REFUSED`, `CONFIRMATION_REQUIRED`, `AMBIGUOUS_INSTANCE`, `NOT_FOUND`, and `NOT_EXECUTABLE`.
+- Commands never prompt. Writes need `--yes`; without it they fail fast. `restore --dry-run` and `reset --dry-run` list the plan.
+- CTRL_C and CTRL_BREAK cancel the command and roll back.
+
+See [docs/copilot-app-snapshots.md](docs/copilot-app-snapshots.md) for the reset contract and the AI Tour runbook. `autorepo app session ...` is the same as `autorepo labs session ...`.
 
 ## Development
 

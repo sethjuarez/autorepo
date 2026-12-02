@@ -1,5 +1,6 @@
 use anyhow::Result;
 
+mod app;
 mod cli;
 mod executor;
 mod labs;

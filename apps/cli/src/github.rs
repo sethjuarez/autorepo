@@ -260,6 +260,7 @@ impl LiveGitHubClient {
             | Operation::WarmupChecklist { .. }
             | Operation::WarmupAppSession { .. }
             | Operation::WarmupAppLink { .. }
+            | Operation::WarmupAppSnapshot { .. }
             | Operation::WarmupAutomationDraft { .. } => Ok(Self::reconciliation(
                 OperationReconciliationStatus::LocalOnly,
                 "Warmup guidance is local-only and does not write to GitHub.",
