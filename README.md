@@ -29,6 +29,34 @@ This repository includes a project skill at `.github/skills/autorepo/SKILL.md` w
 
 ## Install
 
+### Prebuilt binary (no Rust needed)
+
+Each GitHub release attaches CLI archives with SHA256 checksums:
+
+| Platform | Asset |
+|---|---|
+| Windows x64 | `autorepo-<version>-x86_64-pc-windows-msvc.zip` (contains `autorepo.exe`, static CRT) |
+| Linux x64 | `autorepo-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| macOS Apple Silicon | `autorepo-<version>-aarch64-apple-darwin.tar.gz` |
+
+On Windows, download, verify, and drop `autorepo.exe` at a fixed path such as `C:\Tools\autorepo.exe`:
+
+```powershell
+$version = '0.11.0'   # release version
+$tag     = "v$version" # older releases use autorepo-v<version>
+$asset   = "autorepo-$version-x86_64-pc-windows-msvc.zip"
+gh release download $tag --repo sethjuarez/autorepo --pattern "$asset*" --dir $env:TEMP --clobber
+$expected = (Get-Content "$env:TEMP\$asset.sha256").Split(' ')[0]
+if ((Get-FileHash "$env:TEMP\$asset" -Algorithm SHA256).Hash -ne $expected) { throw 'checksum mismatch' }
+New-Item -ItemType Directory -Force C:\Tools | Out-Null
+Expand-Archive "$env:TEMP\$asset" -DestinationPath C:\Tools -Force
+C:\Tools\autorepo.exe --version
+```
+
+Without `gh`, download the same two files from the release page. Add `C:\Tools` to `PATH` if you want to call `autorepo` by name.
+
+### From crates.io or source
+
 After the crate is published:
 
 ```powershell

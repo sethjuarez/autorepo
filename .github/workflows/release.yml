@@ -7,8 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag, for example v0.10.0.
+        description: Release tag, for example v0.11.0 or autorepo-v0.10.0.
         required: true
+      desktop:
+        description: Build desktop bundles and publish the release. Turn off to backfill CLI binaries onto an existing release.
+        type: boolean
+        default: true
 
 concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
@@ -25,22 +29,47 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       version: ${{ steps.tag.outputs.version }}
+      desktop: ${{ steps.tag.outputs.desktop }}
     steps:
-      - uses: actions/checkout@v4
       - name: Resolve tag
         id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DESKTOP: ${{ inputs.desktop }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag }}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+            DESKTOP="$INPUT_DESKTOP"
           else
             TAG="${GITHUB_REF#refs/tags/}"
+            DESKTOP=true
           fi
-          VERSION="${TAG#v}"
+          VERSION="${TAG#autorepo-}"
+          VERSION="${VERSION#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag '$TAG' is not a vX.Y.Z or autorepo-vX.Y.Z release tag"
+            exit 1
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-      - name: Find or create release
+          echo "desktop=${DESKTOP}" >> "$GITHUB_OUTPUT"
+      - name: Require existing release (CLI backfill)
+        if: steps.tag.outputs.desktop != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release view "$TAG" >/dev/null || {
+            echo "::error::release $TAG does not exist; CLI backfill only uploads to existing releases"
+            exit 1
+          }
+      - name: Find or create release
+        if: steps.tag.outputs.desktop == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.tag.outputs.tag }}
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
@@ -68,6 +97,7 @@ jobs:
 
   build-desktop:
     needs: resolve-tag
+    if: needs.resolve-tag.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -123,15 +153,77 @@ jobs:
           updaterJsonPreferNsis: true
           retryAttempts: 3
 
+  build-cli:
+    needs: resolve-tag
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            platform: windows-latest
+            archive: zip
+          - target: x86_64-unknown-linux-gnu
+            platform: ubuntu-22.04
+            archive: tar.gz
+          - target: aarch64-apple-darwin
+            platform: macos-latest
+            archive: tar.gz
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 30
+    env:
+      TAG: ${{ needs.resolve-tag.outputs.tag }}
+      ASSET: autorepo-${{ needs.resolve-tag.outputs.version }}-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build CLI
+        shell: bash
+        env:
+          # Static CRT so autorepo.exe runs without the VC++ redistributable.
+          RUSTFLAGS: ${{ contains(matrix.target, 'windows-msvc') && '-C target-feature=+crt-static' || '' }}
+        run: cargo build --release -p autorepo --locked --target "${{ matrix.target }}"
+      - name: Package (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $exe = "target/${{ matrix.target }}/release/autorepo.exe"
+          & $exe --version
+          Compress-Archive -Path $exe -DestinationPath "$env:ASSET.zip"
+          $hash = (Get-FileHash -Algorithm SHA256 "$env:ASSET.zip").Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$PWD/$env:ASSET.zip.sha256", "$hash  $env:ASSET.zip`n")
+      - name: Package (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          BIN="target/${{ matrix.target }}/release/autorepo"
+          "$BIN" --version
+          tar -czf "$ASSET.tar.gz" -C "$(dirname "$BIN")" autorepo
+          shasum -a 256 "$ASSET.tar.gz" > "$ASSET.tar.gz.sha256"
+      - name: Upload to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat "$ASSET.${{ matrix.archive }}.sha256"
+          gh release upload "$TAG" "$ASSET.${{ matrix.archive }}" "$ASSET.${{ matrix.archive }}.sha256" --clobber
+
   publish-release:
     needs:
       - resolve-tag
       - build-desktop
+      - build-cli
+    if: needs.resolve-tag.outputs.desktop == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Publish completed release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve-tag.outputs.tag }}
         run: gh release edit "$TAG" --draft=false --latest
