@@ -566,16 +566,69 @@ fn launch(app: &Path, home_path: &Path) -> Result<std::process::Child> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     #[cfg(windows)]
-    {
+    let _guard = {
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         // Detach so the app survives us and never sees our console's Ctrl+Break.
         command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-    }
+        // Windows spawns with handle inheritance on, so the app would also inherit our own
+        // stdout/stderr pipes and a caller reading them to EOF would hang until the app exits.
+        StdHandlesNotInherited::new()
+    };
     command
         .spawn()
         .with_context(|| format!("failed to launch {}", app.display()))
+}
+
+/// Clears the inherit flag on this process's std handles and restores it on drop.
+#[cfg(windows)]
+struct StdHandlesNotInherited(Vec<(windows_sys::Win32::Foundation::HANDLE, u32)>);
+
+#[cfg(windows)]
+impl StdHandlesNotInherited {
+    fn new() -> Self {
+        use windows_sys::Win32::{
+            Foundation::{
+                GetHandleInformation, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
+                SetHandleInformation,
+            },
+            System::Console::{
+                GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+            },
+        };
+        let mut cleared = Vec::new();
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: plain Win32 calls on handles owned by this process; failures are ignored.
+            unsafe {
+                let handle = GetStdHandle(id);
+                if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+                    continue;
+                }
+                let mut flags = 0;
+                if GetHandleInformation(handle, &mut flags) != 0
+                    && flags & HANDLE_FLAG_INHERIT != 0
+                    && SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) != 0
+                {
+                    cleared.push((handle, flags & HANDLE_FLAG_INHERIT));
+                }
+            }
+        }
+        Self(cleared)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StdHandlesNotInherited {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+        for (handle, flag) in &self.0 {
+            // SAFETY: restores the flag cleared in `new` on the same handle.
+            unsafe {
+                SetHandleInformation(*handle, HANDLE_FLAG_INHERIT, *flag);
+            }
+        }
+    }
 }
 
 fn fresh(path: &Path, since: SystemTime) -> bool {
