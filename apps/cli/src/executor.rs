@@ -236,6 +236,7 @@ impl Executor {
                 | Operation::WarmupChecklist { title, .. }
                 | Operation::WarmupAppSession { title, .. }
                 | Operation::WarmupAppLink { title, .. }
+                | Operation::WarmupAppSnapshot { title, .. }
                 | Operation::WarmupAutomationDraft { title, .. } => {
                     crate::github::output_line(format!("skip warmup item {title}: use autorepo warm"));
                 }
@@ -301,6 +302,7 @@ fn operation_progress(
         Operation::WarmupChecklist { id, title, .. } => (id, "Warmup checklist", title),
         Operation::WarmupAppSession { id, title, .. } => (id, "Warmup app session", title),
         Operation::WarmupAppLink { id, title, .. } => (id, "Warmup app link", title),
+        Operation::WarmupAppSnapshot { id, title, .. } => (id, "Warmup app snapshot", title),
         Operation::WarmupAutomationDraft { id, title, .. } => {
             (id, "Warmup automation draft", title)
         }
@@ -323,6 +325,7 @@ fn operation_completion_status(operation: &Operation) -> ExecutionProgressStatus
         | Operation::WarmupChecklist { .. }
         | Operation::WarmupAppSession { .. }
         | Operation::WarmupAppLink { .. }
+        | Operation::WarmupAppSnapshot { .. }
         | Operation::WarmupAutomationDraft { .. } => ExecutionProgressStatus::Skipped,
         _ => ExecutionProgressStatus::Completed,
     }

@@ -42,6 +42,11 @@ impl Pack {
         fs::read_to_string(&template_path)
             .with_context(|| format!("failed to read template {}", template_path.display()))
     }
+
+    /// Absolute path of a validated pack-relative file (for example `app_snapshot` rules).
+    pub fn file_path(&self, path: &str) -> Result<PathBuf> {
+        canonical_pack_file(&self.root, path, "pack file")
+    }
 }
 
 fn manifest_path(root: &Path) -> Result<PathBuf> {
@@ -178,6 +183,15 @@ impl PackManifest {
                 validate_safe_path("warmup prompt template", template)?;
                 require_template(root, template)?;
             }
+            if !matches!(warmup.kind, WarmupKind::AppSnapshot) {
+                reject_fields(
+                    warmup,
+                    &[
+                        (warmup.snapshot.is_some(), "snapshot"),
+                        (warmup.rules.is_some(), "rules"),
+                    ],
+                )?;
+            }
             match warmup.kind {
                 WarmupKind::Note | WarmupKind::Checklist => {
                     reject_fields(
@@ -237,6 +251,28 @@ impl PackManifest {
                             (warmup.body.is_some(), "body"),
                             (warmup.mode.is_some(), "mode"),
                             (warmup.target.is_some(), "target"),
+                            (warmup.start_agent_task, "start_agent_task"),
+                        ],
+                    )?;
+                }
+                WarmupKind::AppSnapshot => {
+                    match warmup.snapshot.as_deref() {
+                        Some(snapshot) if !snapshot.trim().is_empty() => {}
+                        _ => bail!("warmup app_snapshot '{}' requires snapshot", warmup.id),
+                    }
+                    if let Some(rules) = &warmup.rules {
+                        canonical_pack_file(root, rules, "warmup app_snapshot rules")?;
+                    }
+                    reject_fields(
+                        warmup,
+                        &[
+                            (warmup.prompt.is_some(), "prompt"),
+                            (warmup.prompt_template.is_some(), "prompt_template"),
+                            (warmup.mode.is_some(), "mode"),
+                            (warmup.target.is_some(), "target"),
+                            (warmup.trigger.is_some(), "trigger"),
+                            (warmup.time.is_some(), "time"),
+                            (warmup.day.is_some(), "day"),
                             (warmup.start_agent_task, "start_agent_task"),
                         ],
                     )?;
@@ -340,6 +376,10 @@ pub struct WarmupItem {
     pub day: Option<WarmupAutomationDay>,
     #[serde(default)]
     pub start_agent_task: bool,
+    /// `app_snapshot`: local snapshot directory (never committed to the pack).
+    pub snapshot: Option<String>,
+    /// `app_snapshot`: optional pack-relative transform rules applied when building the demo snapshot.
+    pub rules: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -350,6 +390,7 @@ pub enum WarmupKind {
     AppSession,
     AppLink,
     AutomationDraft,
+    AppSnapshot,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -630,6 +671,7 @@ fn warmup_kind_name(kind: WarmupKind) -> &'static str {
         WarmupKind::AppSession => "app_session",
         WarmupKind::AppLink => "app_link",
         WarmupKind::AutomationDraft => "automation_draft",
+        WarmupKind::AppSnapshot => "app_snapshot",
     }
 }
 
@@ -838,6 +880,34 @@ warmup:
 
         let pack = Pack::load(temp.path().to_path_buf()).unwrap();
         assert!(pack.validate().is_err());
+    }
+
+    #[test]
+    fn validates_app_snapshot_warmup() {
+        let manifest = |item: &str| {
+            format!(
+                "schema: 1\nid: snap_pack\nname: Snap pack\nsafety:\n  max_writes: 1\nwarmup:\n{item}"
+            )
+        };
+        let valid = pack_dir(&manifest(
+            "  - id: act3\n    title: Act 3\n    kind: app_snapshot\n    snapshot: C:\\Demos\\waypoint\n    rules: rules/act3.yml\n",
+        ));
+        write_template(&valid, &["rules", "act3.yml"]);
+        Pack::load(valid.path().to_path_buf())
+            .unwrap()
+            .validate()
+            .unwrap();
+
+        for item in [
+            "  - id: act3\n    title: Act 3\n    kind: app_snapshot\n",
+            "  - id: act3\n    title: Act 3\n    kind: app_snapshot\n    snapshot: x\n    rules: missing.yml\n",
+            "  - id: act3\n    title: Act 3\n    kind: app_snapshot\n    snapshot: x\n    prompt: nope\n",
+            "  - id: note\n    title: Note\n    kind: note\n    snapshot: x\n",
+        ] {
+            let temp = pack_dir(&manifest(item));
+            let pack = Pack::load(temp.path().to_path_buf()).unwrap();
+            assert!(pack.validate().is_err(), "expected invalid: {item}");
+        }
     }
 
     #[test]

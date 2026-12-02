@@ -74,4 +74,9 @@ pub enum Operation {
         marker: String,
         title: String,
     },
+    WarmupAppSnapshot {
+        id: String,
+        marker: String,
+        title: String,
+    },
 }

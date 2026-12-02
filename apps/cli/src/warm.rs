@@ -81,6 +81,16 @@ pub fn run(
                 println!("  Prompt: {prompt}");
                 maybe_open_link(open_app, &launch_link, &mut open_errors);
             }
+            WarmupKind::AppSnapshot => {
+                let snapshot = item
+                    .snapshot
+                    .as_deref()
+                    .context("validated app_snapshot warmup is missing snapshot")?;
+                println!("- app snapshot {}: {}", item.id, item.title);
+                for line in app_snapshot_commands(pack, snapshot, item.rules.as_deref())? {
+                    println!("  {line}");
+                }
+            }
         }
     }
 
@@ -181,6 +191,31 @@ fn ensure_open_app_targets_app_items(
     }
 
     bail!("selected warmup id has no Copilot app target to open")
+}
+
+/// Guidance for restoring a curated Copilot app Project. Transforms run once when the demo
+/// snapshot is built; resets are straight restores of that snapshot.
+fn app_snapshot_commands(pack: &Pack, snapshot: &str, rules: Option<&str>) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    let demo_snapshot = match rules {
+        Some(rules) => {
+            let rules = pack.file_path(rules)?;
+            let curated = format!("{}-demo", snapshot.trim_end_matches(['\\', '/']));
+            lines.push(format!(
+                "Build once: autorepo app transform \"{snapshot}\" --rules \"{}\" --out \"{curated}\"",
+                rules.display()
+            ));
+            curated
+        }
+        None => snapshot.to_owned(),
+    };
+    lines.push(format!(
+        "Reset demo home: autorepo app reset --snapshot \"{demo_snapshot}\" --home <DEMO_HOME> --app <PATH_TO_APP_EXE> --yes"
+    ));
+    lines.push(format!(
+        "Or restore once: autorepo app restore \"{demo_snapshot}\" --copilot-home <DEMO_HOME> --yes"
+    ));
+    Ok(lines)
 }
 
 fn warmup_prompt(pack: &Pack, item: &crate::pack::WarmupItem) -> Result<String> {

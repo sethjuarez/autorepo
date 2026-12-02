@@ -606,6 +606,7 @@ fn missing_repository_reconciliation(operation: &Operation) -> OperationReconcil
         | Operation::WarmupChecklist { .. }
         | Operation::WarmupAppSession { .. }
         | Operation::WarmupAppLink { .. }
+        | Operation::WarmupAppSnapshot { .. }
         | Operation::WarmupAutomationDraft { .. } => OperationReconciliation {
             status: OperationReconciliationStatus::LocalOnly,
             summary: "Warmup guidance is local-only and does not write to GitHub.".to_owned(),
@@ -1257,6 +1258,9 @@ fn operation_preview(
         }
         Operation::WarmupAppLink { id, title, .. } => {
             warmup_preview(index, "Warmup app link", id, title)
+        }
+        Operation::WarmupAppSnapshot { id, title, .. } => {
+            warmup_preview(index, "Warmup app snapshot", id, title)
         }
         Operation::WarmupAutomationDraft { id, title, .. } => {
             warmup_preview(index, "Warmup automation draft", id, title)
