@@ -14,7 +14,7 @@ Release Please owns version PRs, draft releases, and forced tag creation from th
 This follows the CutReady-style split:
 
 - Release Please creates release PRs, tags, and draft releases.
-- `release.yml` builds desktop platform artifacts from a tag.
+- `release.yml` builds desktop platform artifacts and prebuilt CLI binaries from a tag.
 - `publish.yml` remains the explicit crates.io lane for the CLI crate.
 
 ## CLI crate publishing
@@ -27,6 +27,30 @@ cargo publish -p autorepo
 ```
 
 The GitHub workflow keeps publishing behind `workflow_dispatch`, the `crates-io` environment, and `CARGO_REGISTRY_TOKEN`. Run the dry-run path before publishing the real crate. Supporting crates under `crates\` should stay private until there is a clear reason to publish a separate package.
+
+## CLI binaries
+
+`release.yml` also runs a `build-cli` matrix that depends only on `resolve-tag`, so a desktop packaging failure never blocks it. Each leg runs `cargo build --release -p autorepo --locked --target <target>` from the release tag and uploads an archive plus a `.sha256` checksum file to the same release:
+
+| Target | Runner | Asset |
+|---|---|---|
+| `x86_64-pc-windows-msvc` | `windows-latest` | `autorepo-<version>-x86_64-pc-windows-msvc.zip` containing `autorepo.exe` |
+| `x86_64-unknown-linux-gnu` | `ubuntu-22.04` (older glibc baseline) | `autorepo-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| `aarch64-apple-darwin` | `macos-latest` | `autorepo-<version>-aarch64-apple-darwin.tar.gz` |
+
+The Windows build sets `RUSTFLAGS=-C target-feature=+crt-static` so `autorepo.exe` runs on machines without the Visual C++ redistributable.
+
+`publish-release` waits for both the desktop and CLI matrices, so a release only goes live with every asset attached. If a leg fails, rerun the failed jobs; the release stays a draft until then.
+
+### Backfilling CLI binaries onto an existing release
+
+Releases before 0.11.0 used `autorepo-vX.Y.Z` tags and were published without assets. To attach CLI binaries without rebuilding desktop bundles or touching the release's draft/latest state, dispatch with `desktop` off:
+
+```powershell
+gh workflow run release.yml --repo sethjuarez/autorepo --ref main -f tag=autorepo-v0.10.0 -f desktop=false
+```
+
+The backfill path requires the release to exist already and re-uploads assets with `--clobber`.
 
 ## Desktop assets
 
