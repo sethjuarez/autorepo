@@ -314,6 +314,7 @@ name = "autorepo"
 version = "0.10.0"
 dependencies = [
  "anyhow",
+ "autorepo-copilot-app",
  "base64 0.22.1",
  "chrono",
  "clap",
@@ -331,6 +332,23 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "urlencoding",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "autorepo-copilot-app"
+version = "0.10.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tempfile",
  "uuid",
 ]
 

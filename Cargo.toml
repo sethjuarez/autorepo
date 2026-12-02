@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "apps/cli",
     "apps/desktop/src-tauri",
+    "crates/autorepo-copilot-app",
     "crates/autorepo-executor",
     "crates/autorepo-github",
     "crates/autorepo-observation",
@@ -22,6 +23,7 @@ chrono = { version = "0.4.42", default-features = false, features = ["clock"] }
 clap = { version = "4.5.47", features = ["derive"] }
 comfy-table = "7.1.4"
 globset = "0.4.15"
+regex = "1.11.1"
 reqwest = { version = "0.12.23", default-features = false, features = ["json", "rustls-tls"] }
 rusqlite = { version = "0.37.0", features = ["bundled"] }
 serde = { version = "1.0.219", features = ["derive"] }
