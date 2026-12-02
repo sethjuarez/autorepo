@@ -21,6 +21,11 @@
           "jsonpath": "$.package.version"
         },
         {
+          "type": "toml",
+          "path": "apps/cli/Cargo.toml",
+          "jsonpath": "$.dependencies['autorepo-copilot-app'].version"
+        },
+        {
           "type": "json",
           "path": "apps/desktop/package.json",
           "jsonpath": "$.version"

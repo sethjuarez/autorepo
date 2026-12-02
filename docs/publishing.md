@@ -23,6 +23,8 @@ Release-please requires the repository setting that allows GitHub Actions to cre
 - Manual workflow runs can publish when `publish` is set to `true`.
 - Manual real publishing also uses the `crates-io` environment and `CARGO_REGISTRY_TOKEN` secret.
 
+The CLI depends on the `autorepo-copilot-app` crate, so both are published together with `cargo publish -p autorepo-copilot-app -p autorepo`. Cargo publishes the library first. The first publish of `autorepo-copilot-app` needs a token that is allowed to create new crates. Release-please bumps the CLI's pinned `autorepo-copilot-app` version with the workspace version.
+
 ## Token-based publishing values
 
 Configure a crates.io API token as this GitHub Actions repository secret:
