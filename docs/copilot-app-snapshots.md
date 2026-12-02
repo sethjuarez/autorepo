@@ -56,21 +56,33 @@ autorepo app reset --snapshot .\snapshots\waypoint-act3 --home C:\Demos\home `
   --app "$env:LOCALAPPDATA\Programs\GitHub Copilot\github.exe" --dry-run --json
 
 autorepo app reset --snapshot .\snapshots\waypoint-act3 --home C:\Demos\home `
-  --app "$env:LOCALAPPDATA\Programs\GitHub Copilot\github.exe" --yes --json
+  --app "$env:LOCALAPPDATA\Programs\GitHub Copilot\github.exe" --force-close --close-timeout 5 --yes --json
 ```
 
 Reset runs these steps:
 
 1. **Preflight.** It checks everything before touching anything: the snapshot, the home, the schema version, and that `--app` is a real executable. It also finds the running app instances.
-2. **close-app.** It closes only processes whose command line has `--config-dir <home>`. It never closes the default-home app (no `--config-dir`), because that would kill every running agent session. If the pid that owns the home (`run\app-owner.pid`) has no matching `--config-dir` on its command line, it refuses with `AMBIGUOUS_INSTANCE` rather than guess. A graceful close that times out fails with `APP_RUNNING` unless `--force-close` is set.
+2. **close-app.** It closes only processes whose command line has `--config-dir <home>`. It never closes the default-home app (no `--config-dir`), because that would kill every running agent session. If the pid that owns the home (`run\app-owner.pid`) has no matching `--config-dir` on its command line, it refuses with `AMBIGUOUS_INSTANCE` rather than guess. A graceful close that times out fails with `APP_RUNNING` unless `--force-close` is set. The Copilot app (1.6.0) hides to the tray when asked to close, so a graceful close never finishes. Pass `--force-close --close-timeout 5`. Forcing is safe here because the home is replaced from the base anyway.
 3. **capture-base.** First reset only: it copies the home to `<home>.reset-base`, skipping `run`, `logs`, and `crash-reports`.
 4. **stage → restore → swap.** It copies the base to a staging folder next to the home, restores the snapshot into staging, then swaps staging into place. `webview2` is carried over from the current home. If anything fails before the swap, the old home stays intact.
 5. **launch.** It runs `<app> --config-dir <home>`.
-6. **wait-ready.** Ready means the app wrote fresh `run\app-owner.pid` and `run\ws.port` files after launch, and the owner pid is alive. That happens once the app's local server is up and the window can load. It fails with `READY_TIMEOUT` after `--ready-timeout` seconds (default 120), or with `APP_EXITED` if the app exits first.
+6. **wait-ready.** Ready means the app wrote fresh `run\app-owner.pid` and `run\ws.port` files after launch, and the owner pid is alive. That happens once the app's local server is up, usually within 2 seconds; the window paints a moment later. It fails with `READY_TIMEOUT` after `--ready-timeout` seconds (default 120), or with `APP_EXITED` if the app exits first.
+
+The launched app is fully detached: it gets null stdio, its own process group, and none of autorepo's handles. A caller reading stdout to EOF gets EOF as soon as autorepo exits.
 
 The result data is `{ dryRun, home, base, actions, pid, version, dbVersion, readyMs, closedPids, restore }`.
 
 Reset is idempotent because every run starts from the same base. The base holds whatever the home held at the first reset. To change it (for example after signing in again), close the app and delete `<home>.reset-base`.
+
+Measured on the real Waypoint Project (23 sessions, 28,506 files, 20 worktrees):
+
+| Step | Time |
+| --- | --- |
+| `backup` | 35 s |
+| `transform` with `ai-tour-act3.rules.yml` | 72 s |
+| `reset --force-close --materialize-worktrees` | about 3 min; ready about 1.7 s after launch |
+
+A second app instance with its own `--config-dir` runs alongside the default-home app. Both stay up, and reset never touches the default one.
 
 CTRL_C and CTRL_BREAK cancel. Before the swap, the staging folder is removed and the home is untouched. The result is `ok:false` with code `CANCELLED` and exit code 130.
 

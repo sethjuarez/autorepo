@@ -327,7 +327,7 @@ autorepo app transform .\snapshots\waypoint `
 autorepo app restore .\snapshots\waypoint-act3 --copilot-home C:\Demos\home --yes
 
 # 4b. Or reset a demo home end to end: close its app, restore from a pristine base, relaunch, wait until ready.
-autorepo app reset --snapshot .\snapshots\waypoint-act3 --home C:\Demos\home `
+autorepo app reset --snapshot .\snapshots\waypoint-act3 --home C:\Demos\home --force-close `
   --app "$env:LOCALAPPDATA\Programs\GitHub Copilot\github.exe" --yes
 ```
 

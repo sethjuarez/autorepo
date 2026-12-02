@@ -125,7 +125,7 @@ autorepo app inspect .\snapshots\waypoint
 autorepo app transform .\snapshots\waypoint --rules .\docs\examples\app-snapshots\ai-tour-act3.rules.yml --out .\snapshots\waypoint-act3
 autorepo app restore .\snapshots\waypoint-act3 --copilot-home <ISOLATED_HOME> --yes
 autorepo app reset --snapshot .\snapshots\waypoint-act3 --home <ISOLATED_HOME> --app <GITHUB_EXE> --dry-run --json
-autorepo app reset --snapshot .\snapshots\waypoint-act3 --home <ISOLATED_HOME> --app <GITHUB_EXE> --yes --json
+autorepo app reset --snapshot .\snapshots\waypoint-act3 --home <ISOLATED_HOME> --app <GITHUB_EXE> --force-close --close-timeout 5 --yes --json
 ```
 
 - Transform once when building the snapshot; `reset` is a straight restore.

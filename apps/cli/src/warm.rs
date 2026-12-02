@@ -210,7 +210,7 @@ fn app_snapshot_commands(pack: &Pack, snapshot: &str, rules: Option<&str>) -> Re
         None => snapshot.to_owned(),
     };
     lines.push(format!(
-        "Reset demo home: autorepo app reset --snapshot \"{demo_snapshot}\" --home <DEMO_HOME> --app <PATH_TO_APP_EXE> --yes"
+        "Reset demo home: autorepo app reset --snapshot \"{demo_snapshot}\" --home <DEMO_HOME> --app <PATH_TO_APP_EXE> --force-close --yes"
     ));
     lines.push(format!(
         "Or restore once: autorepo app restore \"{demo_snapshot}\" --copilot-home <DEMO_HOME> --yes"
