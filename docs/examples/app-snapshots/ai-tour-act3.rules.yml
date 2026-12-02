@@ -1,0 +1,33 @@
+# AI Tour Act 3: "a week later".
+# Turns a real Waypoint Project backup into the grown-up version of the Project
+# created live in Act 1. Apply once when building the demo snapshot:
+#
+#   autorepo app transform <backup> --rules docs/examples/app-snapshots/ai-tour-act3.rules.yml --out <demo-snapshot>
+#
+# Then every reset/restore uses <demo-snapshot> as-is.
+schema: 1
+description: AI Tour Act 3 - curated Waypoint Project that continues the Act 1 prompt
+rules:
+  # Act 1's Project is created from this prompt live on stage. Keep the text identical,
+  # character for character, so the restored Project reads as the same Project a week later.
+  - op: replace_first_user_message
+    session: root
+    text: build a contract-policy agent
+
+  # Sidebar name for the restored Project. Match whatever the app titles the Act 1 Project.
+  - op: rename_project
+    title: Contract-policy agent
+
+  # Keep long tool output from dominating the history on screen.
+  - op: trim_tool_results
+    max_chars: 2000
+
+  # Replace token-shaped strings (GitHub, OpenAI-style, AWS, Slack, bearer, JWT).
+  - op: redact_secrets
+
+  # Add literal or regex replacements for anything else that must not be on screen,
+  # for example an internal name. Do not rewrite the source home path (C:\Users\<you>\.copilot):
+  # restore remaps it to the target home and needs to find it.
+  # - op: replace_text
+  #   find: Contoso internal
+  #   replace: Contoso
